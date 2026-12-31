@@ -20,73 +20,56 @@ export const STORAGE_KEYS = {
   STORAGE_TYPE: 'google_ai_storage_type', // 'session' | 'local'
 };
 
-// Danh mục Model cho Gemini API (Google AI Studio) theo chuẩn edtech & GDPT 2018
+// Danh mục Model cho Gemini API (Google AI Studio) — Stable/GA không trùng nhánh auto-route
 export const GEMINI_MODELS = [
   {
     id: 'gemini-3.8-flash',
     name: 'Gemini 3.8 Flash (Mặc định - Flagship)',
     tag: 'Mặc định • Dynamic Thinking',
-    description: 'Model flagship mới nhất, hỗ trợ Dynamic Thinking Budget, xuất sắc về lý luận toán học, sư phạm và phân hóa đề thi',
+    description: 'Model flagship Stable/GA mới nhất, hỗ trợ Thinking Level, xuất sắc về lý luận toán học, sư phạm và phân hóa đề thi',
     recommended: true,
-  },
-  {
-    id: 'gemini-3.7-flash',
-    name: 'Gemini 3.7 Flash',
-    tag: 'Dự phòng cao cấp',
-    description: 'Model dự phòng thế hệ mới, ổn định cao trong phân tích và sinh đề',
-    recommended: false,
   },
   {
     id: 'gemini-3.6-flash',
     name: 'Gemini 3.6 Flash',
-    tag: 'GA Ổn định',
-    description: 'Bản GA ổn định cao, tư duy sư phạm chuẩn xác, tiết kiệm token',
+    tag: 'Dự phòng ổn định',
+    description: 'Bản Stable/GA khác nhánh ổn định cao, tư duy sư phạm chuẩn xác, tiết kiệm token',
     recommended: false,
   },
   {
     id: 'gemini-3.5-flash-lite',
     name: 'Gemini 3.5 Flash Lite',
     tag: 'Tốc độ cao • Tiết kiệm',
-    description: 'Xử lý nhanh, chi phí thấp, tối ưu cho tác vụ trích xuất và đọc hiểu',
-    recommended: false,
-  },
-  {
-    id: 'gemini-2.5-flash',
-    name: 'Gemini 2.5 Flash',
-    tag: 'Dự phòng thế hệ 2.5',
-    description: 'Model ổn định thế hệ 2.5, phù hợp xử lý đa tác vụ',
-    recommended: false,
-  },
-  {
-    id: 'gemini-2.5-pro',
-    name: 'Gemini 2.5 Pro',
-    tag: 'Chuyên sâu lý luận',
-    description: 'Suy luận toán học, khoa học phức tạp và giải thích cặn kẽ',
+    description: 'Xử lý nhanh, chi phí thấp, tối ưu cho tác vụ trích xuất, đọc hiểu và cứu hộ giờ cao điểm',
     recommended: false,
   },
 ] as const;
 
 export const GEMINI_FALLBACK_MODELS = [
   'gemini-3.8-flash',
-  'gemini-3.7-flash',
   'gemini-3.6-flash',
   'gemini-3.5-flash-lite',
-  'gemini-2.5-flash',
-  'gemini-2.5-pro',
 ];
 
 // Danh mục Model cho Agent Platform API (Express Mode)
 export const AGENT_PLATFORM_MODELS = [
   {
-    id: 'gemini-2.5-flash',
-    name: 'Gemini 2.5 Flash (Agent Platform)',
-    tag: 'Mặc định',
-    description: 'Model tiêu chuẩn cho Agent Platform API',
+    id: 'gemini-3.8-flash',
+    name: 'Gemini 3.8 Flash (Agent Platform)',
+    tag: 'Mặc định • Stable',
+    description: 'Model tiêu chuẩn Stable/GA cho Agent Platform API',
     recommended: true,
   },
   {
-    id: 'gemini-2.5-flash-lite',
-    name: 'Gemini 2.5 Flash Lite',
+    id: 'gemini-3.6-flash',
+    name: 'Gemini 3.6 Flash',
+    tag: 'Dự phòng ổn định',
+    description: 'Model dự phòng Stable/GA ổn định cao cho tác vụ đa bước',
+    recommended: false,
+  },
+  {
+    id: 'gemini-3.5-flash-lite',
+    name: 'Gemini 3.5 Flash Lite',
     tag: 'Tốc độ cao',
     description: 'Phân tích tài liệu và sinh đề nhanh chóng',
     recommended: false,
@@ -94,9 +77,28 @@ export const AGENT_PLATFORM_MODELS = [
 ] as const;
 
 export const AGENT_PLATFORM_FALLBACK_MODELS = [
-  'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite',
 ];
+
+const DEPRECATED_MODEL_PATTERN =
+  /^(?:gemini-2\.0|gemini-2\.5|gemini-3\.7-flash|gemini-3\.5-flash$|gemini-3\.1-flash-lite|gemini-3\.1-pro-preview|gemini-3-flash-preview|gemini-3-pro-preview)/i;
+
+/**
+ * Chuẩn hóa model ID cũ/deprecated đã lưu trong trình duyệt về model Stable/GA mặc định.
+ */
+export const normalizeModelId = (
+  modelId: string | undefined,
+  provider: AiProvider = 'gemini'
+): string => {
+  const trimmed = (modelId || '').trim();
+  const fallback = provider === 'agent-platform' ? AGENT_PLATFORM_MODELS[0].id : GEMINI_MODELS[0].id;
+  if (!trimmed || DEPRECATED_MODEL_PATTERN.test(trimmed)) {
+    return fallback;
+  }
+  return trimmed;
+};
 
 // ============================================================================
 // HÀM LẤY VÀ LƯU CẤU HÌNH API
@@ -113,7 +115,7 @@ export const loadStoredApiConfig = (): ApiConfig => {
   const provider = (getStoredValue(STORAGE_KEYS.PROVIDER) as AiProvider) || 'gemini';
   const geminiKey = getStoredValue(STORAGE_KEYS.GEMINI_KEY);
   const agentPlatformKey = getStoredValue(STORAGE_KEYS.AGENT_PLATFORM_KEY);
-  const selectedModel = getStoredValue(STORAGE_KEYS.MODEL) || 'gemini-3.8-flash';
+  const selectedModel = normalizeModelId(getStoredValue(STORAGE_KEYS.MODEL), provider);
 
   return {
     provider,

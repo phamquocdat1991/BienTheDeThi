@@ -82,11 +82,11 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     setTestResult(null);
     if (newProvider === 'agent-platform') {
       if (!AGENT_PLATFORM_MODELS.some((m) => m.id === selectedModel)) {
-        setSelectedModel('gemini-2.5-flash');
+        setSelectedModel(AGENT_PLATFORM_MODELS[0].id);
       }
     } else {
       if (!GEMINI_MODELS.some((m) => m.id === selectedModel)) {
-        setSelectedModel('gemini-3.8-flash');
+        setSelectedModel(GEMINI_MODELS[0].id);
       }
     }
   };

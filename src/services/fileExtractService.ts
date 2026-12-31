@@ -1,4 +1,3 @@
-import mammoth from 'mammoth';
 import { InputSource } from '../types';
 
 /**
@@ -28,6 +27,8 @@ export async function extractFileContentInBrowser(file: File): Promise<InputSour
   ) {
     const arrayBuffer = await file.arrayBuffer();
     try {
+      const mammothModule = await import('mammoth');
+      const mammoth = mammothModule.default || mammothModule;
       const result = await mammoth.extractRawText({ arrayBuffer });
       const text = (result.value || '').trim();
       if (!text) {

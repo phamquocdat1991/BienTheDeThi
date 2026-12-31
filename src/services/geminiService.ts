@@ -12,6 +12,7 @@ import {
 import {
   createGoogleAiClient,
   loadStoredApiConfig,
+  normalizeModelId,
   GEMINI_FALLBACK_MODELS,
   AGENT_PLATFORM_FALLBACK_MODELS,
 } from './aiClientFactory';
@@ -120,10 +121,9 @@ export const getOrderedFallbackModels = (
     ? AGENT_PLATFORM_FALLBACK_MODELS
     : GEMINI_FALLBACK_MODELS;
 
-  if (!selectedModel) return [...baseList];
-
-  const filtered = baseList.filter((m) => m !== selectedModel);
-  return [selectedModel, ...filtered];
+  const normalized = normalizeModelId(selectedModel, provider);
+  const filtered = baseList.filter((m) => m !== normalized);
+  return [normalized, ...filtered];
 };
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -156,79 +156,75 @@ export async function generateWithModelFallback(
   for (let i = 0; i < models.length; i++) {
     const currentModel = models[i];
     const isGemini3 = currentModel.startsWith('gemini-3');
+    const supportsThinking = isGemini3 && !currentModel.includes('lite');
 
     const attemptTimeout = currentModel.includes('lite')
-      ? 20000
-      : currentModel.includes('3.8') || currentModel.includes('3.7')
-      ? 40000
-      : 35000;
+      ? 15000
+      : currentModel.includes('3.8')
+      ? 35000
+      : 25000;
 
-    const maxRetriesPerModel = 1;
+    try {
+      const genConfig: any = {
+        responseMimeType: 'application/json',
+        maxOutputTokens: 32768,
+        ...(options.systemInstruction ? { systemInstruction: options.systemInstruction } : {}),
+        ...(options.configOverride || {}),
+      };
 
-    for (let retry = 0; retry <= maxRetriesPerModel; retry++) {
+      if (isGemini3) {
+        delete genConfig.temperature;
+        delete genConfig.topP;
+        delete genConfig.topK;
+        if (supportsThinking) {
+          genConfig.thinkingConfig = { thinkingLevel: 'MEDIUM' };
+        }
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(
+        () => controller.abort(new Error(`Timeout sau ${attemptTimeout}ms khi gọi model ${currentModel}`)),
+        attemptTimeout
+      );
+      genConfig.abortSignal = controller.signal;
+
+      let response: any;
       try {
-        const genConfig: any = {
-          responseMimeType: 'application/json',
-          maxOutputTokens: 32768,
-          ...(options.systemInstruction ? { systemInstruction: options.systemInstruction } : {}),
-          ...(options.configOverride || {}),
-        };
+        response = await client.models.generateContent({
+          model: currentModel,
+          contents: options.contents,
+          config: genConfig,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
 
-        if (isGemini3) {
-          genConfig.thinkingConfig = { thinkingBudget: 4096 };
-          delete genConfig.temperature;
-          delete genConfig.topP;
-          delete genConfig.topK;
+      if (response?.text) {
+        return response.text;
+      }
+      throw new Error('Mô hình trả về nội dung rỗng.');
+    } catch (err: any) {
+      lastError = err;
+      const errType = parseApiError(err);
+
+      if (
+        errType === 'INVALID_API_KEY' ||
+        errType === 'PERMISSION_DENIED' ||
+        errType === 'INVALID_ARGUMENT'
+      ) {
+        throw new Error(getFriendlyErrorMessage(err, apiConfig.provider));
+      }
+
+      if (i < models.length - 1) {
+        const nextModel = models[i + 1];
+        const reason = getFriendlyErrorMessage(err, apiConfig.provider);
+        console.warn(`[AI Gateway] Chuyển bậc thang từ ${currentModel} -> ${nextModel}. Lý do: ${reason}`);
+
+        if (options.onModelFallback) {
+          options.onModelFallback(currentModel, nextModel, reason);
         }
-
-        const controller = new AbortController();
-        const timer = setTimeout(
-          () => controller.abort(new Error(`Timeout sau ${attemptTimeout}ms khi gọi model ${currentModel}`)),
-          attemptTimeout
-        );
-        genConfig.abortSignal = controller.signal;
-
-        let response: any;
-        try {
-          response = await client.models.generateContent({
-            model: currentModel,
-            contents: options.contents,
-            config: genConfig,
-          });
-        } finally {
-          clearTimeout(timer);
-        }
-
-        if (response?.text) {
-          return response.text;
-        }
-        throw new Error('Mô hình trả về nội dung rỗng.');
-      } catch (err: any) {
-        lastError = err;
-        const errType = parseApiError(err);
-
-        if (errType === 'INVALID_API_KEY' || errType === 'INVALID_ARGUMENT') {
-          throw new Error(getFriendlyErrorMessage(err, apiConfig.provider));
-        }
-
-        if (retry < maxRetriesPerModel && (errType === 'MODEL_OVERLOADED' || errType === 'RATE_LIMITED')) {
-          const backoff = Math.floor(1500 * (retry + 1) * (0.8 + Math.random() * 0.4));
-          console.warn(`[AI Gateway] Model ${currentModel} gặp lỗi ${errType}. Chờ ${backoff}ms thử lại...`);
-          await delay(backoff);
-          continue;
-        }
-
-        if (i < models.length - 1) {
-          const nextModel = models[i + 1];
-          const reason = getFriendlyErrorMessage(err, apiConfig.provider);
-          console.warn(`[AI Gateway] Chuyển bậc thang từ ${currentModel} -> ${nextModel}. Lý do: ${reason}`);
-
-          if (options.onModelFallback) {
-            options.onModelFallback(currentModel, nextModel, reason);
-          }
-          await delay(1000);
-          break;
-        }
+        await delay(500);
+        continue;
       }
     }
   }

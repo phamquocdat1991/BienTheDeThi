@@ -1,15 +1,3 @@
-import {
-  Document,
-  Packer,
-  Paragraph,
-  TextRun,
-  Table,
-  TableRow,
-  TableCell,
-  AlignmentType,
-  WidthType,
-  BorderStyle,
-} from 'docx';
 import { GeneratedExam } from '../types';
 import { escapeHtml } from './htmlSafety';
 
@@ -93,22 +81,35 @@ function downloadBlob(blob: Blob, filename: string): void {
 // ============================================================================
 // XUẤT TỆP WORD (.DOCX) CHUẨN NGHỊ ĐỊNH 30/2020/NĐ-CP
 // ============================================================================
-const BORDER_NONE = {
-  style: BorderStyle.NONE,
-  size: 0,
-  color: 'auto',
-};
-
-const CELL_BORDER_THIN = {
-  style: BorderStyle.SINGLE,
-  size: 4,
-  color: '888888',
-};
-
 export async function exportExamToDocx(
   exam: GeneratedExam,
   includeAnswers: boolean = true
 ): Promise<void> {
+  const {
+    Document,
+    Packer,
+    Paragraph,
+    TextRun,
+    Table,
+    TableRow,
+    TableCell,
+    AlignmentType,
+    WidthType,
+    BorderStyle,
+  } = await import('docx');
+
+  const BORDER_NONE = {
+    style: BorderStyle.NONE,
+    size: 0,
+    color: 'auto',
+  };
+
+  const CELL_BORDER_THIN = {
+    style: BorderStyle.SINGLE,
+    size: 4,
+    color: '888888',
+  };
+
   const meta = exam.metadata;
   const filename = `${(exam.title || 'de_thi').replace(/[^a-zA-Z0-9\u00C0-\u024F\u1EA0-\u1EF9]/g, '_')}_CapDo${exam.level}.docx`;
 

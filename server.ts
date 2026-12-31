@@ -27,6 +27,65 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
+const SERVER_PRIMARY_MODEL = (process.env.GEMINI_MODEL || '').trim() || 'gemini-3.8-flash';
+const SERVER_GEMINI_WATERFALL = [
+  { model: SERVER_PRIMARY_MODEL, timeoutMs: 35000 },
+  { model: 'gemini-3.6-flash', timeoutMs: 25000 },
+  { model: 'gemini-3.5-flash-lite', timeoutMs: 15000 },
+].filter((c, i, arr) => arr.findIndex((x) => x.model === c.model) === i);
+
+function isFatalServerGeminiError(err: any): boolean {
+  const status = err?.status ?? err?.statusCode ?? err?.response?.status;
+  if (status === 400 || status === 401 || status === 403) return true;
+  const text = `${err?.message || ''} ${err?.code || ''}`.toLowerCase();
+  return (
+    text.includes('api_key_invalid') ||
+    text.includes('invalid api key') ||
+    text.includes('unauthenticated') ||
+    text.includes('permission_denied') ||
+    text.includes('invalid_argument')
+  );
+}
+
+async function callServerGeminiWithFallback(
+  ai: GoogleGenAI,
+  contents: any,
+  baseConfig: Record<string, any>
+) {
+  let lastError: any = null;
+  for (const candidate of SERVER_GEMINI_WATERFALL) {
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(new Error(`Timeout sau ${candidate.timeoutMs}ms`)),
+      candidate.timeoutMs
+    );
+    try {
+      const cfg: Record<string, any> = {
+        ...baseConfig,
+        abortSignal: controller.signal,
+      };
+      if (candidate.model.startsWith('gemini-3')) {
+        delete cfg.temperature;
+        delete cfg.topP;
+        delete cfg.topK;
+      }
+      const res = await ai.models.generateContent({
+        model: candidate.model,
+        contents,
+        config: cfg,
+      });
+      if (res?.text) return res;
+    } catch (err: any) {
+      lastError = err;
+      if (isFatalServerGeminiError(err)) throw err;
+      console.warn(`[Server AI Gateway] Model ${candidate.model} failed:`, err?.message || err);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastError || new Error('Tất cả model Gemini đều không phản hồi.');
+}
+
 // Utility: Robust JSON cleaner and parser
 function cleanAndParseJSON<T>(rawText: string): T {
   let cleaned = rawText.trim();
@@ -204,15 +263,15 @@ ${rawText ? `--- NỘI DUNG ĐỀ GỐC ---\n${rawText}` : '(Xem nội dung tron
 
     contentsPayload.push({ text: promptText });
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.7-flash',
-      contents: contentsPayload.length === 1 ? contentsPayload[0].text : { parts: contentsPayload },
-      config: {
+    const response = await callServerGeminiWithFallback(
+      ai,
+      contentsPayload.length === 1 ? contentsPayload[0].text : { parts: contentsPayload },
+      {
         systemInstruction,
         responseMimeType: 'application/json',
         temperature: 0.2,
-      },
-    });
+      }
+    );
 
     const analysisResult = cleanAndParseJSON(response.text || '{}');
     return res.json({ analysis: analysisResult });
@@ -316,14 +375,10 @@ ${previousVariants && previousVariants.length > 0 ? `\n(Lưu ý: Các đề bi�
 
 Hãy tạo toàn bộ câu hỏi cho ĐỀ ${level} ngay bây giờ.`;
 
-    const genResponse = await ai.models.generateContent({
-      model: 'gemini-3.7-flash',
-      contents: genUserPrompt,
-      config: {
-        systemInstruction: genSystemPrompt,
-        responseMimeType: 'application/json',
-        temperature: 0.4,
-      },
+    const genResponse = await callServerGeminiWithFallback(ai, genUserPrompt, {
+      systemInstruction: genSystemPrompt,
+      responseMimeType: 'application/json',
+      temperature: 0.4,
     });
 
     let generatedExam: any = cleanAndParseJSON(genResponse.text || '{}');
@@ -370,15 +425,15 @@ CẤU TRÚC JSON TRẢ VỀ:
   ]
 }`;
 
-    const validationResponse = await ai.models.generateContent({
-      model: 'gemini-3.7-flash',
-      contents: `Đề thi biến thể cần kiểm định:\n${JSON.stringify(generatedExam, null, 2)}\n\nĐề gốc để đối chiếu:\n${JSON.stringify(analysis, null, 2)}`,
-      config: {
+    const validationResponse = await callServerGeminiWithFallback(
+      ai,
+      `Đề thi biến thể cần kiểm định:\n${JSON.stringify(generatedExam, null, 2)}\n\nĐề gốc để đối chiếu:\n${JSON.stringify(analysis, null, 2)}`,
+      {
         systemInstruction: validationSystemPrompt,
         responseMimeType: 'application/json',
         temperature: 0.1,
-      },
-    });
+      }
+    );
 
     let validationResult: any = cleanAndParseJSON(validationResponse.text || '{}');
     let evaluations: any[] = validationResult.evaluations || [];
@@ -428,14 +483,10 @@ Nội dung toàn bộ câu hỏi hiện tại:
 ${JSON.stringify(generatedExam.questions, null, 2)}`;
 
       try {
-        const repairRes = await ai.models.generateContent({
-          model: 'gemini-3.7-flash',
-          contents: repairPrompt,
-          config: {
-            systemInstruction: repairSystemPrompt,
-            responseMimeType: 'application/json',
-            temperature: 0.1,
-          },
+        const repairRes = await callServerGeminiWithFallback(ai, repairPrompt, {
+          systemInstruction: repairSystemPrompt,
+          responseMimeType: 'application/json',
+          temperature: 0.1,
         });
 
         const repairData: any = cleanAndParseJSON(repairRes.text || '{}');
@@ -519,14 +570,10 @@ ${JSON.stringify(originalQuestion, null, 2)}
 Ghi chú/Yêu cầu của giáo viên:
 ${teacherNote || 'Hãy giải lại và tối ưu hóa câu hỏi này.'}`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.7-flash',
-      contents: prompt,
-      config: {
-        systemInstruction,
-        responseMimeType: 'application/json',
-        temperature: 0.2,
-      },
+    const response = await callServerGeminiWithFallback(ai, prompt, {
+      systemInstruction,
+      responseMimeType: 'application/json',
+      temperature: 0.2,
     });
 
     const parsed = cleanAndParseJSON(response.text || '{}');
