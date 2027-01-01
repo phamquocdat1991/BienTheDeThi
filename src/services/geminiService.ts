@@ -148,7 +148,7 @@ export async function generateWithModelFallback(
     throw new Error('Vui lòng cài đặt API Key trước khi sử dụng ứng dụng.');
   }
 
-  const client = createGoogleAiClient(apiKey, apiConfig.provider);
+  const client = await createGoogleAiClient(apiKey, apiConfig.provider);
   const models = getOrderedFallbackModels(apiConfig.selectedModel, apiConfig.provider);
 
   let lastError: any = null;

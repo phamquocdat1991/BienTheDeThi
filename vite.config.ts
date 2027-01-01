@@ -19,19 +19,6 @@ export default defineConfig(() => {
             if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {
               return 'vendor-react';
             }
-            if (id.includes('node_modules/@google/genai')) {
-              return 'vendor-genai';
-            }
-            if (
-              id.includes('node_modules/docx') ||
-              id.includes('node_modules/jszip') ||
-              id.includes('node_modules/file-saver')
-            ) {
-              return 'vendor-docx';
-            }
-            if (id.includes('node_modules/mammoth')) {
-              return 'vendor-mammoth';
-            }
             if (id.includes('node_modules/katex')) {
               return 'vendor-katex';
             }

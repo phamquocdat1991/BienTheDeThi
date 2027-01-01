@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import type { GoogleGenAI } from '@google/genai';
 import { AiProvider, ApiConfig } from '../types';
 
 // ============================================================================
@@ -177,14 +177,16 @@ export const getActiveApiKey = (config: ApiConfig): string => {
 // ============================================================================
 // CLIENT FACTORY CHO GOOGLE GENAI SDK V5.0 (@google/genai)
 // ============================================================================
-export const createGoogleAiClient = (
+export const createGoogleAiClient = async (
   apiKey: string,
   provider: AiProvider = 'gemini'
-): GoogleGenAI => {
+): Promise<GoogleGenAI> => {
   const trimmedKey = (apiKey || '').trim();
   if (!trimmedKey) {
     throw new Error('API Key không được để trống.');
   }
+
+  const { GoogleGenAI } = await import('@google/genai');
 
   if (provider === 'agent-platform') {
     return new GoogleGenAI({ vertexai: true, apiKey: trimmedKey });
@@ -210,7 +212,7 @@ export const testGoogleAiConnection = async (
 ): Promise<ConnectionTestResult> => {
   const startTime = Date.now();
   try {
-    const client = createGoogleAiClient(apiKey, provider);
+    const client = await createGoogleAiClient(apiKey, provider);
     const modelsResponse = await client.models.list();
     const latencyMs = Date.now() - startTime;
 
